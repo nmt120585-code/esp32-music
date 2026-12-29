@@ -10,22 +10,32 @@ def home():
 
 @app.route('/stream')
 def stream_music():
-    query = request.args.get('q', '')
+    query = request.args.get('q', '').strip()
     if not query:
-        return "Thieu ten bai hat", 400
+        return "ERROR: Thieu ten bai hat", 400
 
-    # Dùng scsearch1 (SoundCloud) trả về link MP3 128kbps cực nhẹ & không bao giờ bị chặn IP
+    # Chỉ lấy giao thức http/https trực tiếp (loại bỏ m3u8/hls mà ESP32 khó đọc)
     ydl_opts = {
-        'format': 'bestaudio[ext=mp3]/bestaudio',
+        'format': 'bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]',
         'noplaylist': True,
-        'quiet': True
+        'quiet': True,
+        'no_warnings': True
     }
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"scsearch1:{query}", download=False)['entries'][0]
-            return info['url'], 200
-    except Exception as e:
-        return f"ERROR: {str(e)}", 500
+
+    # Thử tìm lần lượt trên SoundCloud (scsearch1) và YouTube (ytsearch1)
+    for prefix in ['scsearch1:', 'ytsearch1:']:
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                res = ydl.extract_info(f"{prefix}{query}", download=False)
+                if res and 'entries' in res and len(res['entries']) > 0:
+                    url = res['entries'][0].get('url', '')
+                    if url.startswith('http'):
+                        return url, 200
+        except Exception as e:
+            last_err = str(e)
+            continue
+
+    return f"ERROR: Khong tim thay ({last_err[:60]})", 404
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 10000))
